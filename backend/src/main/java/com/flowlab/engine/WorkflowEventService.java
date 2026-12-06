@@ -1,14 +1,14 @@
 package com.flowlab.engine;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flowlab.domain.WorkflowEvent;
 import com.flowlab.domain.WorkflowEventType;
 import com.flowlab.repository.WorkflowEventRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WorkflowEventService {
@@ -22,7 +22,7 @@ public class WorkflowEventService {
         this.eventRepository = eventRepository;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void logEvent(String executionId, WorkflowEventType eventType, String stepName, Object detail) {
         String detailJson = null;
         if (detail != null) {

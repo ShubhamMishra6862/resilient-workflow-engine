@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for FlowLab Backend
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM maven:3.9.9-eclipse-temurin-21 AS builder
 WORKDIR /app
 
 # Copy maven wrapper & pom
@@ -8,7 +8,8 @@ COPY pom.xml .
 COPY src ./src
 
 # Build jar without tests for quick container build
-RUN apk add --no-cache maven && mvn clean package -DskipTests
+# Maven is pre-installed in the maven: builder image (Debian-based, no apk)
+RUN mvn clean package -DskipTests
 
 # Runtime stage
 FROM eclipse-temurin:21-jre-alpine

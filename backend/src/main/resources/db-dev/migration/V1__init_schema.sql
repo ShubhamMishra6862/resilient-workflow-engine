@@ -96,20 +96,33 @@ CREATE INDEX IF NOT EXISTS idx_outbox_poll ON outbox(status, created_at);
 -- ==============================================================================
 -- Initial Blueprint Seeds
 -- ==============================================================================
-INSERT INTO workflow_definition (name, version, description, steps_json, active)
-VALUES (
+INSERT INTO workflow_definition
+    (name, version, description, steps_json, active)
+SELECT
     'order-processing',
     1,
     'Process customer orders with payment, inventory and notification steps.',
     '["ValidateOrder","ProcessPayment","UpdateInventory","SendNotification"]',
     true
-) ON CONFLICT (name, version) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM workflow_definition
+    WHERE name = 'order-processing'
+      AND version = 1
+);
 
-INSERT INTO workflow_definition (name, version, description, steps_json, active)
-VALUES (
+-- Refund Processing Workflow
+INSERT INTO workflow_definition
+    (name, version, description, steps_json, active)
+SELECT
     'refund-processing',
     1,
     'Handle order refund, inventory restocking and notification.',
     '["ValidateRefund","ProcessRefund","RestockInventory","SendRefundNotification"]',
     true
-) ON CONFLICT (name, version) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM workflow_definition
+    WHERE name = 'refund-processing'
+      AND version = 1
+);
