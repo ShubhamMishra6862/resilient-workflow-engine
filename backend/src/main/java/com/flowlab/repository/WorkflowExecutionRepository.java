@@ -22,4 +22,8 @@ public interface WorkflowExecutionRepository extends JpaRepository<WorkflowExecu
 
     @Query("SELECT DISTINCT e FROM WorkflowExecution e LEFT JOIN FETCH e.steps WHERE e.id = :id")
     Optional<WorkflowExecution> findByIdWithSteps(@Param("id") String id);
+
+    boolean existsByOrderId(String orderId);
+
+    Optional<WorkflowExecution> findByOrderId(String orderId);
 }

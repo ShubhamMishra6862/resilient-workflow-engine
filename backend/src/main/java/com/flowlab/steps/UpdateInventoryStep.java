@@ -5,6 +5,7 @@ import com.flowlab.engine.StepContext;
 import com.flowlab.engine.StepResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -16,6 +17,9 @@ public class UpdateInventoryStep implements Step {
 
     private static final Logger log = LoggerFactory.getLogger(UpdateInventoryStep.class);
 
+    @Value("${flowlab.step.delay-ms:2000}")
+    private long stepDelayMs;
+
     @Override
     public String getName() {
         return "UpdateInventory";
@@ -23,11 +27,13 @@ public class UpdateInventoryStep implements Step {
 
     @Override
     public StepResult execute(StepContext context) throws Exception {
-        log.info("[UpdateInventory] Updating stock for executionId={}, attempt={}",
-                context.getExecutionId(), context.getAttemptCount());
+        log.info("==========================================");
+        log.info("STEP EXECUTING: UpdateInventory");
+        log.info("Execution ID: {}", context.getExecutionId());
+        log.info("==========================================");
 
-        // Simulate processing duration
-        Thread.sleep(1000);
+        // Simulate processing duration (configurable)
+        Thread.sleep(stepDelayMs);
 
         boolean simulateFailure = context.getBoolean("simulateFailure", false);
         int failAttempts = context.getInteger("failAttempts") != null ? context.getInteger("failAttempts") : 1;
@@ -50,13 +56,16 @@ public class UpdateInventoryStep implements Step {
         output.put("reservedAt", Instant.now().toString());
 
         log.info("[UpdateInventory] Inventory reserved successfully");
+        log.info("==========================================");
+        log.info("STEP COMPLETED: UpdateInventory");
+        log.info("==========================================");
         return StepResult.success(output);
     }
 
     @Override
     public void compensate(StepContext context) throws Exception {
         log.info("[UpdateInventory SAGA] Compensating: Releasing reserved stock for executionId={}", context.getExecutionId());
-        Thread.sleep(500);
+        Thread.sleep(stepDelayMs);
         context.put("inventoryReleased", true);
         context.put("releasedAt", Instant.now().toString());
     }

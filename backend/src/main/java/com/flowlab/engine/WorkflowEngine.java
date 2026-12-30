@@ -8,14 +8,19 @@ import com.flowlab.repository.WorkflowDefinitionRepository;
 import com.flowlab.repository.WorkflowExecutionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class WorkflowEngine {
@@ -29,6 +34,14 @@ public class WorkflowEngine {
     private final StepRegistry stepRegistry;
     private final RetryPolicy retryPolicy;
     private final WorkflowEventService eventService;
+
+    /**
+     * Lazy self-reference so calls that rely on Spring proxies (@Async / @Transactional)
+     * are actually dispatched asynchronously instead of running inline on the caller thread.
+     */
+    @Lazy
+    @Autowired
+    private WorkflowEngine self;
 
     @Value("${flowlab.lease.duration-seconds:30}")
     private long leaseDurationSeconds;
@@ -63,6 +76,17 @@ public class WorkflowEngine {
         }
 
         String executionId = UUID.randomUUID().toString();
+
+        // Every execution is identified by a business order id, which must be unique.
+        Object rawOrderId = inputData != null ? inputData.get("orderId") : null;
+        String orderId = rawOrderId != null ? String.valueOf(rawOrderId).trim() : "";
+        if (orderId.isEmpty()) {
+            orderId = "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        }
+        if (executionRepository.existsByOrderId(orderId)) {
+            throw new IllegalStateException("Order id already exists: " + orderId);
+        }
+
         String contextJson = "{}";
         try {
             if (inputData != null && !inputData.isEmpty()) {
@@ -72,7 +96,7 @@ public class WorkflowEngine {
             log.error("Failed to serialize input data for execution {}", executionId, e);
         }
 
-        WorkflowExecution execution = new WorkflowExecution(executionId, workflowName, definition, contextJson);
+        WorkflowExecution execution = new WorkflowExecution(executionId, orderId, workflowName, definition, contextJson);
         execution.setStatus(WorkflowStatus.RUNNING);
         execution.setCurrentStepIndex(0);
 
@@ -88,8 +112,9 @@ public class WorkflowEngine {
         eventService.logEvent(executionId, WorkflowEventType.WORKFLOW_STARTED, null,
                 Map.of("workflowName", workflowName, "totalSteps", stepNames.size()));
 
-        // Trigger execution of the initial step asynchronously
-        executeStepAsync(executionId, stepNames.get(0));
+        // Kick off the first step asynchronously once the execution is committed,
+        // so the caller returns immediately and the UI can show the run right away.
+        dispatchStepAfterCommit(executionId, stepNames.get(0));
 
         return savedExecution;
     }
@@ -97,6 +122,7 @@ public class WorkflowEngine {
     /**
      * Executes a single step asynchronously using a leased lock to prevent double-execution.
      */
+    @Transactional
     @Async("workflowStepExecutor")
     public void executeStepAsync(String executionId, String stepName) {
         long startTime = System.currentTimeMillis();
@@ -192,7 +218,7 @@ public class WorkflowEngine {
             execution.setCurrentStepIndex(nextIndex);
             executionRepository.save(execution);
             log.info("Advancing workflow {} to next step: {}", executionId, nextStep.getStepName());
-            executeStepAsync(executionId, nextStep.getStepName());
+            dispatchStepAfterCommit(executionId, nextStep.getStepName());
         } else {
             execution.setStatus(WorkflowStatus.COMPLETED);
             executionRepository.save(execution);
@@ -313,7 +339,24 @@ public class WorkflowEngine {
         eventService.logEvent(executionId, WorkflowEventType.STEP_RECOVERED, stepName,
                 Map.of("trigger", "MANUAL_RETRY"));
 
-        executeStepAsync(executionId, stepName);
+        dispatchStepAfterCommit(executionId, stepName);
+    }
+
+    /**
+     * Dispatches a step to the async executor only after the current transaction commits.
+     * This keeps the HTTP request non-blocking and guarantees the async worker sees committed state.
+     */
+    private void dispatchStepAfterCommit(String executionId, String stepName) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    self.executeStepAsync(executionId, stepName);
+                }
+            });
+        } else {
+            self.executeStepAsync(executionId, stepName);
+        }
     }
 
     /**
@@ -341,19 +384,69 @@ public class WorkflowEngine {
      */
     @Transactional
     public boolean simulateCrash(String executionId) {
+        log.info("[SIMULATION] Checking for active running steps in execution {}", executionId);
         List<StepExecution> steps = stepRepository.findByExecutionIdOrderByStepIndexAsc(executionId);
+        
         for (StepExecution step : steps) {
             if (step.getStatus() == StepStatus.RUNNING) {
-                // Set lease to expired 10 seconds ago
-                step.setLeaseExpiresAt(Instant.now().minusSeconds(10));
-                stepRepository.save(step);
-                eventService.logEvent(executionId, WorkflowEventType.STEP_FAILED, step.getStepName(),
-                        Map.of("simulatedCrash", true, "message", "Worker died (kill -9 simulation)"));
-                log.warn("[SIMULATION] Worker crash simulated for step {} of execution {}", step.getStepName(), executionId);
+                log.info("[SIMULATION] Found running step {} for execution {}, setting lease expired", 
+                        step.getStepName(), executionId);
+                // Set lease to expired 10 seconds ago to trigger recovery scheduler
+                Instant now = Instant.now();
+                step.setLeaseExpiresAt(now.minusSeconds(10));
+                
+                StepExecution savedStep = stepRepository.save(step);
+                if (savedStep != null) {
+                    log.warn("[CRASH SIMULATION] Worker crash simulated successfully for step {} of execution {}", 
+                            step.getStepName(), executionId);
+                    return true;
+                }
+            }
+        }
+        
+        // If no RUNNING step found, start simulation from current step
+        log.info("[SIMULATION] No running step found. Starting from current step.", "executionId", executionId);
+        if (!steps.isEmpty() && steps.get(0).getStatus() != StepStatus.SUCCESS) {
+            StepExecution currentStep = steps.get(0);
+            log.info("[SIMULATION] Starting simulation from current step: {}", currentStep.getStepName());
+            
+            // Set lease to expired immediately for demonstration
+            Instant now = Instant.now();
+            currentStep.setLeaseExpiresAt(now.minusSeconds(10));
+            StepExecution savedStep = stepRepository.save(currentStep);
+            
+            if (savedStep != null) {
                 return true;
             }
         }
+        
+        log.warn("[SIMULATION] No active step found for simulation in execution {}", executionId);
         return false;
+    }
+
+    /**
+     * Execute a step with simulated delay for demonstration purposes.
+     */
+    @Transactional
+    public CompletableFuture<Void> executeStepWithDelay(String executionId, String stepName, int delaySeconds) {
+        return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            log.info("[DELAY EXECUTION] Starting delayed execution of step {} for execution {}", 
+                    stepName, executionId);
+            
+            // Simulate network/DB latency
+            try {
+                Thread.sleep(delaySeconds * 1000L);
+                log.info("[DELAY EXECUTION] Completed step {} after {} seconds", stepName, delaySeconds);
+                
+                return CompletableFuture.completedFuture(null);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.warn("[DELAY EXECUTION] Interrupted after waiting {} seconds", delaySeconds);
+                return CompletableFuture.completedFuture(null);
+            }
+        }).thenAccept(v -> {
+            // Execution complete, handler will move to next step
+        });
     }
 
     private List<String> parseStepsJson(String stepsJson) {

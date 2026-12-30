@@ -13,6 +13,9 @@ public class WorkflowExecution {
     @Column(length = 36)
     private String id;
 
+    @Column(name = "order_id", nullable = false, length = 100, unique = true)
+    private String orderId;
+
     @Column(name = "workflow_name", nullable = false, length = 100)
     private String workflowName;
 
@@ -46,8 +49,9 @@ public class WorkflowExecution {
 
     public WorkflowExecution() {}
 
-    public WorkflowExecution(String id, String workflowName, WorkflowDefinition definition, String contextJson) {
+    public WorkflowExecution(String id, String orderId, String workflowName, WorkflowDefinition definition, String contextJson) {
         this.id = id;
+        this.orderId = orderId;
         this.workflowName = workflowName;
         this.definition = definition;
         this.contextJson = contextJson != null ? contextJson : "{}";
@@ -71,6 +75,9 @@ public class WorkflowExecution {
     // Getters and Setters
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
+
+    public String getOrderId() { return orderId; }
+    public void setOrderId(String orderId) { this.orderId = orderId; }
 
     public String getWorkflowName() { return workflowName; }
     public void setWorkflowName(String workflowName) { this.workflowName = workflowName; }

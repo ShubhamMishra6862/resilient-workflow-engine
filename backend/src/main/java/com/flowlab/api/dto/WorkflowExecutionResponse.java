@@ -7,6 +7,7 @@ import java.util.Map;
 
 public record WorkflowExecutionResponse(
         String id,
+        String orderId,
         String workflowName,
         WorkflowStatus status,
         Integer currentStepIndex,

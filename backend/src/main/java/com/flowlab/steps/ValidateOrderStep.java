@@ -5,6 +5,7 @@ import com.flowlab.engine.StepContext;
 import com.flowlab.engine.StepResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -16,6 +17,9 @@ public class ValidateOrderStep implements Step {
 
     private static final Logger log = LoggerFactory.getLogger(ValidateOrderStep.class);
 
+    @Value("${flowlab.step.delay-ms:2000}")
+    private long stepDelayMs;
+
     @Override
     public String getName() {
         return "ValidateOrder";
@@ -23,10 +27,13 @@ public class ValidateOrderStep implements Step {
 
     @Override
     public StepResult execute(StepContext context) throws Exception {
-        log.info("[ValidateOrder] Validating order for executionId={}", context.getExecutionId());
+        log.info("==========================================");
+        log.info("STEP EXECUTING: ValidateOrder");
+        log.info("Execution ID: {}", context.getExecutionId());
+        log.info("==========================================");
 
-        // Simulate realistic processing time
-        Thread.sleep(800);
+        // Simulate realistic processing time (configurable so you can watch it)
+        Thread.sleep(stepDelayMs);
 
         String orderId = context.getString("orderId");
         Double amount = context.getDouble("amount");
@@ -45,11 +52,15 @@ public class ValidateOrderStep implements Step {
         output.put("validatedAt", Instant.now().toString());
 
         log.info("[ValidateOrder] Successfully validated orderId={}", orderId);
+        log.info("==========================================");
+        log.info("STEP COMPLETED: ValidateOrder");
+        log.info("==========================================");
         return StepResult.success(output);
     }
 
     @Override
     public void compensate(StepContext context) throws Exception {
-        log.info("[ValidateOrder] Compensation: Voiding order validation for executionId={}", context.getExecutionId());
+        log.info("[ValidateOrder SAGA] Compensating: Voiding order validation for executionId={}", context.getExecutionId());
+        Thread.sleep(stepDelayMs);
     }
 }

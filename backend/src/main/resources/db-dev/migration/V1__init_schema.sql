@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS workflow_definition (
 -- 2. Workflow Execution: Parent record tracking overall execution lifecycle
 CREATE TABLE IF NOT EXISTS workflow_execution (
     id VARCHAR(36) PRIMARY KEY,
+    order_id VARCHAR(100) NOT NULL,
     workflow_name VARCHAR(100) NOT NULL,
     definition_id BIGINT REFERENCES workflow_definition(id),
     status VARCHAR(30) NOT NULL,
@@ -26,7 +27,8 @@ CREATE TABLE IF NOT EXISTS workflow_execution (
     context_json TEXT NOT NULL DEFAULT '{}',
     version INT NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_workflow_exec_order_id UNIQUE (order_id)
 );
 
 -- 3. Step Execution: Child record tracking each step's attempt and lease status

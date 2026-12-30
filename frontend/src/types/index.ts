@@ -31,6 +31,7 @@ export interface StepExecution {
 
 export interface WorkflowExecution {
   id: string;
+  orderId: string;
   workflowName: string;
   status: WorkflowStatus;
   currentStepIndex: number;
@@ -58,6 +59,18 @@ export interface WorkflowEvent {
   stepName: string | null;
   detailJson: string | null;
   createdAt: string;
+}
+
+export interface Page<T> {
+  content: T[];
+  totalElements: number;
+  totalPages: number;
+  number: number;
+  size: number;
+  numberOfElements: number;
+  first: boolean;
+  last: boolean;
+  empty: boolean;
 }
 
 export interface StartWorkflowParams {

@@ -9,6 +9,16 @@
             "projectName": "workflow-engine",
             "args": "",
             "envFile": "${workspaceFolder}/.env"
+        },
+        {
+            "type": "java",
+            "name": "Spring Boot-WorkflowEngineApplication<com.flowlab-workflow-engine>",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "mainClass": "com.flowlab.WorkflowEngineApplication",
+            "projectName": "com.flowlab-workflow-engine",
+            "args": "",
+            "envFile": "${workspaceFolder}/.env"
         }
     ]
 }

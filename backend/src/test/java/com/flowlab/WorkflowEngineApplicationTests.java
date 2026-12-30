@@ -43,6 +43,7 @@ class WorkflowEngineApplicationTests {
         Map<String, Object> input = Map.of(
                 "orderId", "ORD-TEST-101",
                 "customerId", "CUST-99",
+                "customerEmail", "alice@example.com",
                 "amount", 199.99
         );
 
@@ -50,14 +51,19 @@ class WorkflowEngineApplicationTests {
         assertNotNull(execution);
         assertNotNull(execution.getId());
         assertEquals("order-processing", execution.getWorkflowName());
-        assertEquals(WorkflowStatus.RUNNING, execution.getStatus());
+        assertTrue(
+                execution.getStatus() == WorkflowStatus.RUNNING
+                        || execution.getStatus() == WorkflowStatus.COMPLETED,
+                "Workflow should be RUNNING or already COMPLETED (async execution may finish quickly)"
+        );
 
-        // Wait a few seconds for steps to progress
-        Thread.sleep(4000);
+        // Wait for all steps to execute (4 steps x 2s delay each = ~8s+)
+        Thread.sleep(12000);
 
         WorkflowExecution updated = executionRepository.findById(execution.getId()).orElseThrow();
         assertNotNull(updated);
-        assertTrue(updated.getSteps().size() >= 4);
+        int stepCount = stepRepository.findByExecutionIdOrderByStepIndexAsc(execution.getId()).size();
+        assertTrue(stepCount >= 4, "Expected at least 4 steps, found: " + stepCount);
     }
 
     @Test

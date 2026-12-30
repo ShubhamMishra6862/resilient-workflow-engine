@@ -29,7 +29,7 @@ public interface StepExecutionRepository extends JpaRepository<StepExecution, St
      * Atomically claim a step lease.
      * Prevents duplicate execution across multiple workers.
      */
-    @Modifying
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE StepExecution s SET s.status = :targetStatus, s.leaseExpiresAt = :leaseExpiresAt, " +
            "s.startedAt = :now, s.attemptCount = s.attemptCount + 1, s.updatedAt = :now " +
            "WHERE s.id = :stepId AND s.status IN (:eligibleStatuses)")

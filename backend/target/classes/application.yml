@@ -6,10 +6,10 @@ spring:
     name: workflow-engine
 
   profiles:
-    active: ${SPRING_PROFILES_ACTIVE:default}
+    active: ${SPRING_PROFILES_ACTIVE:dev}
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:h2:mem:flowlab;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_UNTIL_1_9=TRUE}
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:mem:flowlab;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;}
     driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:org.h2.Driver}
     username: ${SPRING_DATASOURCE_USERNAME:sa}
     password: ${SPRING_DATASOURCE_PASSWORD:}
@@ -26,7 +26,7 @@ spring:
 
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    locations: classpath:db-dev/migration
     baseline-on-migrate: true
 
 # FlowLab Engine Configuration
@@ -41,8 +41,18 @@ flowlab:
     enabled: true
     interval-ms: 1000
     batch-size: 50
+  step:
+    # Delay (ms) each step sleeps so execution is observable
+    delay-ms: 2000
   cors:
-    allowed-origins: "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173"
+    allowed-origins: ${FLOWLAB_CORS_ALLOWED_ORIGINS:*}
+  rate-limit:
+    # Token bucket applied to every /api/v1 request, keyed per client IP.
+    # Default: 15 tokens refilled per 10s (capacity 10), i.e. 10 requests / 10 sec.
+    enabled: ${FLOWLAB_RATE_LIMIT_ENABLED:true}
+    capacity: ${FLOWLAB_RATE_LIMIT_CAPACITY:5}
+    refill-tokens: ${FLOWLAB_RATE_LIMIT_REFILL_TOKENS:15}
+    refill-period-ms: ${FLOWLAB_RATE_LIMIT_REFILL_PERIOD_MS:10000}
 
 logging:
   level:

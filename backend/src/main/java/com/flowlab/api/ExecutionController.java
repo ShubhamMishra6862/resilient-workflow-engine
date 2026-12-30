@@ -107,6 +107,17 @@ public class ExecutionController {
     }
 
     /**
+     * Get single execution by its business order id.
+     */
+    @GetMapping("/executions/by-order/{orderId}")
+    public ResponseEntity<WorkflowExecutionResponse> getExecutionByOrderId(@PathVariable String orderId) {
+        return executionRepository.findByOrderId(orderId)
+                .map(this::toDetailedResponse)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
      * Get event audit logs for an execution.
      */
     @GetMapping("/executions/{id}/events")
@@ -156,6 +167,20 @@ public class ExecutionController {
         ));
     }
 
+    /**
+     * Execute a step with a delay (sleep) for demonstration purposes.
+     */
+    @PostMapping("/executions/{id}/execute-step-with-delay")
+    public ResponseEntity<Map<String, Object>> executeWithDelay(@PathVariable String id) {
+        // Default delay of 2 seconds for demo
+        workflowEngine.executeStepWithDelay(id, "default-step", 2);
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Step execution with delay started. It will wait before continuing to the next step.",
+                "delaySeconds", 2
+        ));
+    }
+
     private WorkflowExecutionResponse toDetailedResponse(WorkflowExecution execution) {
         List<StepExecution> steps = stepRepository.findByExecutionIdOrderByStepIndexAsc(execution.getId());
         List<StepExecutionResponse> stepResponses = steps.stream()
@@ -184,6 +209,7 @@ public class ExecutionController {
 
         return new WorkflowExecutionResponse(
                 execution.getId(),
+                execution.getOrderId(),
                 execution.getWorkflowName(),
                 execution.getStatus(),
                 execution.getCurrentStepIndex(),

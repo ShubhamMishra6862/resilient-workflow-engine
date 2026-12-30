@@ -1,22 +1,22 @@
 import React from 'react';
-import { GitBranch, ListChecks, CheckSquare, Calendar, Settings } from 'lucide-react';
+import { ListChecks, Layers, ScrollText } from 'lucide-react';
+
+export type NavTab = 'executions' | 'steps' | 'history';
 
 interface SidebarProps {
-  currentTab: string;
-  onSelectTab: (tab: string) => void;
+  currentTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => {
-  const navItems = [
-    { id: 'workflows', label: 'Workflows', icon: GitBranch },
-    { id: 'executions', label: 'Executions', icon: ListChecks },
-    { id: 'tasks', label: 'Tasks', icon: CheckSquare },
-    { id: 'schedules', label: 'Schedules', icon: Calendar },
-    { id: 'settings', label: 'Settings', icon: Settings },
-  ];
+const navItems: { id: NavTab; label: string; icon: React.ElementType }[] = [
+  { id: 'executions', label: 'Executions', icon: ListChecks },
+  { id: 'steps', label: 'Steps', icon: Layers },
+  { id: 'history', label: 'History', icon: ScrollText },
+];
 
+export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => {
   return (
-    <aside className="w-64 bg-[#090d15] border-r border-slate-800/80 flex flex-col h-screen select-none">
+    <aside className="w-60 bg-[#090d15] border-r border-slate-800/80 flex flex-col h-screen select-none">
       {/* Brand Header */}
       <div className="h-16 flex items-center px-6 gap-3 border-b border-slate-800/60">
         <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-500 flex items-center justify-center shadow-md shadow-indigo-500/20">

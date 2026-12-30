@@ -1,6 +1,26 @@
-import { WorkflowDefinition, WorkflowExecution, WorkflowEvent, StartWorkflowParams } from '../types';
+import { WorkflowDefinition, WorkflowExecution, WorkflowEvent, StartWorkflowParams, Page } from '../types';
 
 const API_BASE = '/api/v1';
+
+/**
+ * Build a descriptive error from a failed response.
+ * Surfaces the backend's JSON `message` when present, otherwise the HTTP status.
+ * A 5xx with no body usually means the Vite proxy couldn't reach the engine.
+ */
+async function describeError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    if (body && (body.message || body.error)) {
+      return String(body.message || body.error);
+    }
+  } catch {
+    /* response had no JSON body */
+  }
+  if (res.status >= 500) {
+    return `${fallback} — backend unreachable (HTTP ${res.status}). Is the engine running on :8080?`;
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
 
 export async function fetchWorkflows(): Promise<WorkflowDefinition[]> {
   const res = await fetch(`${API_BASE}/workflows`);
@@ -14,21 +34,57 @@ export async function fetchWorkflow(name: string): Promise<WorkflowDefinition> {
   return res.json();
 }
 
-export async function fetchExecutions(workflowName?: string): Promise<WorkflowExecution[]> {
+export async function fetchExecutionsPage(
+  workflowName?: string,
+  page = 0,
+  size = 20
+): Promise<Page<WorkflowExecution>> {
   const url = new URL(`${window.location.origin}${API_BASE}/executions`);
   if (workflowName) url.searchParams.append('workflowName', workflowName);
-  url.searchParams.append('size', '20');
+  url.searchParams.append('page', String(page));
+  url.searchParams.append('size', String(size));
 
   const res = await fetch(url.toString());
   if (!res.ok) throw new Error('Failed to fetch executions');
   const data = await res.json();
-  return data.content || [];
+  // Spring Data serializes pages either as a raw PageImpl (flat metadata) or,
+  // with @EnableSpringDataWebSupport(VIA_DTO), as a PagedModel with a nested
+  // `page` metadata object. Normalize both shapes.
+  const meta = data.page ?? data;
+  const content: WorkflowExecution[] = data.content || [];
+  const totalElements = meta.totalElements ?? content.length;
+  const totalPages = meta.totalPages ?? 1;
+  const number = meta.number ?? page;
+  return {
+    content,
+    totalElements,
+    totalPages,
+    number,
+    size: meta.size ?? size,
+    numberOfElements: data.numberOfElements ?? content.length,
+    first: data.first ?? number === 0,
+    last: data.last ?? number >= totalPages - 1,
+    empty: data.empty ?? content.length === 0,
+  };
 }
 
-export async function fetchExecution(id: string): Promise<WorkflowExecution> {
-  const res = await fetch(`${API_BASE}/executions/${id}`);
-  if (!res.ok) throw new Error(`Failed to fetch execution ${id}`);
-  return res.json();
+export async function fetchExecutions(workflowName?: string): Promise<WorkflowExecution[]> {
+  const page = await fetchExecutionsPage(workflowName, 0, 20);
+  return page.content;
+}
+
+/**
+ * Fetch an execution by either its internal id or its business order id.
+ */
+export async function fetchExecution(idOrOrderId: string): Promise<WorkflowExecution> {
+  const res = await fetch(`${API_BASE}/executions/${encodeURIComponent(idOrOrderId)}`);
+  if (res.ok) return res.json();
+
+  // Fall back to resolving by business order id.
+  const byOrder = await fetch(`${API_BASE}/executions/by-order/${encodeURIComponent(idOrOrderId)}`);
+  if (byOrder.ok) return byOrder.json();
+
+  throw new Error(`Failed to fetch execution ${idOrOrderId}`);
 }
 
 export async function fetchEvents(id: string): Promise<WorkflowEvent[]> {
@@ -43,7 +99,7 @@ export async function startWorkflow(workflowName: string, params: StartWorkflowP
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ inputData: params })
   });
-  if (!res.ok) throw new Error('Failed to start workflow');
+  if (!res.ok) throw new Error(await describeError(res, 'Failed to start workflow'));
   return res.json();
 }
 
@@ -67,4 +123,42 @@ export async function simulateCrash(executionId: string): Promise<{ success: boo
   });
   if (!res.ok) throw new Error('Failed to simulate crash');
   return res.json();
+}
+
+/**
+ * Execute a step with a delay (sleep) for demonstration.
+ */
+export async function executeStepWithDelay(executionId: string): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/executions/${executionId}/execute-step-with-delay`);
+  if (!res.ok) throw new Error('Failed to start delay execution');
+  return res.json();
+}
+
+/**
+ * Wait for an execution to complete (with timeout handling).
+ */
+export async function waitForExecutionCompletion(executionId: string, maxTimeInSeconds = 60): Promise<WorkflowExecution> {
+  const startTime = Date.now();
+  
+  while (true) {
+    // Check if we've exceeded the timeout
+    if ((Date.now() - startTime) / 1000 > maxTimeInSeconds) {
+      throw new Error('Wait timeout exceeded. Execution may not have completed in time.');
+    }
+
+    try {
+      const execution = await fetchExecution(executionId);
+      
+      // Check if execution is complete
+      if (execution.status === 'COMPLETED') {
+        return execution;
+      } else if (execution.status === 'FAILED' || execution.status === 'COMPENSATED') {
+        throw new Error(`Execution completed with status: ${execution.status}`);
+      }
+    } catch (e) {
+      // If fetch fails, retry after a short delay
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      continue;
+    }
+  }
 }
