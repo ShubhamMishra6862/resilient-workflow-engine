@@ -38,13 +38,13 @@ public class RecoveryScheduler {
     }
 
     /**
-     * Periodically scans for stuck steps (dead workers) and due scheduled retries.
+     * Periodically scans for stuck steps (dead workers). Scheduled retries are handled
+     * separately by {@link RetryScheduler}'s timers, so this only rescues expired leases.
      */
-    @Scheduled(fixedDelayString = "${flowlab.recovery.interval-ms:3000}")
+    @Scheduled(fixedDelayString = "${flowlab.recovery.interval-ms:8000}")
     @Transactional
     public void runRecoveryCycle() {
         recoverStuckSteps();
-        dispatchDueRetries();
     }
 
     /**
@@ -69,25 +69,6 @@ public class RecoveryScheduler {
             eventService.logEvent(executionId, WorkflowEventType.STEP_RECOVERED, step.getStepName(),
                     Map.of("reason", "Worker lease expired. Automatic crash recovery triggered.",
                            "recoveredAt", now.toString()));
-
-            workflowEngine.executeStepAsync(executionId, step.getStepName());
-        }
-    }
-
-    /**
-     * Dispatches steps whose exponential backoff retry timestamp is due.
-     */
-    private void dispatchDueRetries() {
-        Instant now = Instant.now();
-        List<StepExecution> dueSteps = stepRepository.findDueRetrySteps(StepStatus.RETRY_SCHEDULED, now);
-
-        for (StepExecution step : dueSteps) {
-            String executionId = step.getExecution().getId();
-            log.info("[RETRY DISPATCH] Retrying due step {} for executionId={}, attempt={}",
-                    step.getStepName(), executionId, step.getAttemptCount() + 1);
-
-            step.setNextRetryAt(null);
-            stepRepository.save(step);
 
             workflowEngine.executeStepAsync(executionId, step.getStepName());
         }

@@ -52,14 +52,15 @@ export const StepsPage: React.FC<StepsPageProps> = ({
     }
   }, [executionId, load]);
 
-  // Live poll while the execution is still in flight (running or compensating),
-  // so the status keeps updating until it reaches a terminal state.
+  // Live updates over SSE while the execution is in flight (running or compensating):
+  // the server pushes a fresh snapshot on every change, so no polling is needed.
   useEffect(() => {
     const isInFlight = execution?.status === 'RUNNING' || execution?.status === 'COMPENSATING';
-    if (!executionId || !isInFlight) return;
-    const interval = setInterval(() => load(executionId), 1500);
-    return () => clearInterval(interval);
-  }, [executionId, execution?.status, load]);
+    const id = execution?.id;
+    if (!id || !isInFlight) return;
+    const source = api.openExecutionStream(id, (snapshot) => setExecution(snapshot));
+    return () => source.close();
+  }, [execution?.id, execution?.status]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();

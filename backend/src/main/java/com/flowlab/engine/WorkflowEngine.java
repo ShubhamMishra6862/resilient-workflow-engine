@@ -6,6 +6,7 @@ import com.flowlab.domain.*;
 import com.flowlab.repository.StepExecutionRepository;
 import com.flowlab.repository.WorkflowDefinitionRepository;
 import com.flowlab.repository.WorkflowExecutionRepository;
+import com.flowlab.scheduler.RetryScheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +35,7 @@ public class WorkflowEngine {
     private final StepRegistry stepRegistry;
     private final RetryPolicy retryPolicy;
     private final WorkflowEventService eventService;
+    private final RetryScheduler retryScheduler;
 
     /**
      * Lazy self-reference so calls that rely on Spring proxies (@Async / @Transactional)
@@ -52,7 +54,8 @@ public class WorkflowEngine {
             StepExecutionRepository stepRepository,
             StepRegistry stepRegistry,
             RetryPolicy retryPolicy,
-            WorkflowEventService eventService
+            WorkflowEventService eventService,
+            @Lazy RetryScheduler retryScheduler
     ) {
         this.definitionRepository = definitionRepository;
         this.executionRepository = executionRepository;
@@ -60,6 +63,7 @@ public class WorkflowEngine {
         this.stepRegistry = stepRegistry;
         this.retryPolicy = retryPolicy;
         this.eventService = eventService;
+        this.retryScheduler = retryScheduler;
     }
 
     /**
@@ -246,6 +250,9 @@ public class WorkflowEngine {
             eventService.logEvent(executionId, WorkflowEventType.STEP_RETRY_SCHEDULED, step.getStepName(),
                     Map.of("attempt", currentAttempt, "maxAttempts", maxAttempts,
                            "nextRetryAt", nextRetryAt.toString(), "reason", reason));
+
+            // Arm a one-shot timer for the exact due time instead of relying on a DB poll.
+            retryScheduler.scheduleRetry(executionId, step.getStepName(), nextRetryAt);
 
             log.warn("Step {} failed (attempt {}/{}). Retry scheduled at {}: {}",
                     step.getStepName(), currentAttempt, maxAttempts, nextRetryAt, reason);

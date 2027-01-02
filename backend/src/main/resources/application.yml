@@ -35,7 +35,7 @@ flowlab:
     duration-seconds: 30
   recovery:
     enabled: true
-    interval-ms: 3000
+    interval-ms: 8000
     stuck-timeout-seconds: 30
   outbox:
     enabled: true

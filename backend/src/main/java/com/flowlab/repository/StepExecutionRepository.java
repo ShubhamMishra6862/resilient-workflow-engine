@@ -51,11 +51,9 @@ public interface StepExecutionRepository extends JpaRepository<StepExecution, St
     );
 
     /**
-     * Finds steps whose scheduled retry timestamp has passed.
+     * Finds steps currently waiting on a scheduled retry, so their timers can be re-armed
+     * after a restart (timer-driven retries replace the periodic due-retry poll).
      */
-    @Query("SELECT s FROM StepExecution s JOIN FETCH s.execution e WHERE s.status = :status AND s.nextRetryAt <= :now")
-    List<StepExecution> findDueRetrySteps(
-            @Param("status") StepStatus status,
-            @Param("now") Instant now
-    );
+    @Query("SELECT s FROM StepExecution s JOIN FETCH s.execution e WHERE s.status = :status")
+    List<StepExecution> findPendingRetries(@Param("status") StepStatus status);
 }

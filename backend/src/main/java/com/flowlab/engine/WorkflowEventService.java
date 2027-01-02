@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flowlab.api.ExecutionStreamService;
 import com.flowlab.domain.WorkflowEvent;
 import com.flowlab.domain.WorkflowEventType;
 import com.flowlab.repository.WorkflowEventRepository;
@@ -17,9 +18,11 @@ public class WorkflowEventService {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final WorkflowEventRepository eventRepository;
+    private final ExecutionStreamService streamService;
 
-    public WorkflowEventService(WorkflowEventRepository eventRepository) {
+    public WorkflowEventService(WorkflowEventRepository eventRepository, ExecutionStreamService streamService) {
         this.eventRepository = eventRepository;
+        this.streamService = streamService;
     }
 
     @Transactional
@@ -40,5 +43,8 @@ public class WorkflowEventService {
         } catch (Exception e) {
             log.error("Failed to persist workflow event for executionId={}", executionId, e);
         }
+
+        // Every state change is also pushed to any subscribed SSE clients.
+        streamService.notifyChanged(executionId);
     }
 }

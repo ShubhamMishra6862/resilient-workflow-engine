@@ -40,10 +40,12 @@ export const ExecutionsPage: React.FC<ExecutionsPageProps> = ({ onSelectExecutio
     load();
   }, [load]);
 
+  // Live updates over SSE: the server pushes a change notification whenever any
+  // execution changes, so the list refreshes without polling.
   useEffect(() => {
     if (!autoRefresh) return;
-    const interval = setInterval(load, 3000);
-    return () => clearInterval(interval);
+    const source = api.openExecutionsListStream(() => load());
+    return () => source.close();
   }, [autoRefresh, load]);
 
   const currentStepName = (exec: WorkflowExecution) => {

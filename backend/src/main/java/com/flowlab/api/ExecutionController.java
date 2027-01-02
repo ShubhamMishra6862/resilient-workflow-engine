@@ -1,24 +1,21 @@
 package com.flowlab.api;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flowlab.api.dto.StartWorkflowRequest;
-import com.flowlab.api.dto.StepExecutionResponse;
 import com.flowlab.api.dto.WorkflowEventResponse;
 import com.flowlab.api.dto.WorkflowExecutionResponse;
-import com.flowlab.domain.StepExecution;
 import com.flowlab.domain.WorkflowEvent;
 import com.flowlab.domain.WorkflowExecution;
 import com.flowlab.domain.WorkflowStatus;
 import com.flowlab.engine.WorkflowEngine;
-import com.flowlab.repository.StepExecutionRepository;
 import com.flowlab.repository.WorkflowEventRepository;
 import com.flowlab.repository.WorkflowExecutionRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.net.URI;
 import java.util.Collections;
@@ -29,23 +26,24 @@ import java.util.Map;
 @RequestMapping("/api/v1")
 public class ExecutionController {
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-
     private final WorkflowEngine workflowEngine;
     private final WorkflowExecutionRepository executionRepository;
-    private final StepExecutionRepository stepRepository;
     private final WorkflowEventRepository eventRepository;
+    private final ExecutionResponseMapper responseMapper;
+    private final ExecutionStreamService streamService;
 
     public ExecutionController(
             WorkflowEngine workflowEngine,
             WorkflowExecutionRepository executionRepository,
-            StepExecutionRepository stepRepository,
-            WorkflowEventRepository eventRepository
+            WorkflowEventRepository eventRepository,
+            ExecutionResponseMapper responseMapper,
+            ExecutionStreamService streamService
     ) {
         this.workflowEngine = workflowEngine;
         this.executionRepository = executionRepository;
-        this.stepRepository = stepRepository;
         this.eventRepository = eventRepository;
+        this.responseMapper = responseMapper;
+        this.streamService = streamService;
     }
 
     /**
@@ -62,7 +60,7 @@ public class ExecutionController {
                 : Collections.emptyMap();
 
         WorkflowExecution execution = workflowEngine.startWorkflow(name, input);
-        WorkflowExecutionResponse response = toDetailedResponse(execution);
+        WorkflowExecutionResponse response = responseMapper.toDto(execution);
 
         URI location = URI.create("/api/v1/executions/" + execution.getId());
         return ResponseEntity.accepted().location(location).body(response);
@@ -91,7 +89,7 @@ public class ExecutionController {
             results = executionRepository.findAll(pageable);
         }
 
-        Page<WorkflowExecutionResponse> mapped = results.map(this::toDetailedResponse);
+        Page<WorkflowExecutionResponse> mapped = results.map(responseMapper::toDto);
         return ResponseEntity.ok(mapped);
     }
 
@@ -101,7 +99,7 @@ public class ExecutionController {
     @GetMapping("/executions/{id}")
     public ResponseEntity<WorkflowExecutionResponse> getExecution(@PathVariable String id) {
         return executionRepository.findByIdWithSteps(id)
-                .map(this::toDetailedResponse)
+                .map(responseMapper::toDto)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -112,9 +110,27 @@ public class ExecutionController {
     @GetMapping("/executions/by-order/{orderId}")
     public ResponseEntity<WorkflowExecutionResponse> getExecutionByOrderId(@PathVariable String orderId) {
         return executionRepository.findByOrderId(orderId)
-                .map(this::toDetailedResponse)
+                .map(responseMapper::toDto)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Server-Sent Events stream of a single execution: pushes a fresh snapshot on every change
+     * so the Steps view updates live without polling. Returns a long-lived {@link SseEmitter}.
+     */
+    @GetMapping(path = "/executions/{id}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamExecution(@PathVariable String id) {
+        return streamService.subscribeToExecution(id);
+    }
+
+    /**
+     * Server-Sent Events stream of the executions list: notifies subscribers whenever any
+     * execution changes, so the Executions view refreshes without polling.
+     */
+    @GetMapping(path = "/executions/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamExecutions() {
+        return streamService.subscribeToList();
     }
 
     /**
@@ -162,7 +178,7 @@ public class ExecutionController {
         boolean crashed = workflowEngine.simulateCrash(id);
         return ResponseEntity.ok(Map.of(
                 "success", crashed,
-                "message", crashed ? "Worker crash simulated. Recovery scheduler will rescue within 3 seconds."
+                "message", crashed ? "Worker crash simulated. Recovery scheduler will rescue within 8 seconds."
                                    : "No active step found in RUNNING state to crash."
         ));
     }
@@ -179,45 +195,5 @@ public class ExecutionController {
                 "message", "Step execution with delay started. It will wait before continuing to the next step.",
                 "delaySeconds", 2
         ));
-    }
-
-    private WorkflowExecutionResponse toDetailedResponse(WorkflowExecution execution) {
-        List<StepExecution> steps = stepRepository.findByExecutionIdOrderByStepIndexAsc(execution.getId());
-        List<StepExecutionResponse> stepResponses = steps.stream()
-                .map(s -> new StepExecutionResponse(
-                        s.getId(),
-                        s.getStepName(),
-                        s.getStepIndex(),
-                        s.getStatus(),
-                        s.getAttemptCount(),
-                        s.getMaxAttempts(),
-                        s.getNextRetryAt(),
-                        s.getLeaseExpiresAt(),
-                        s.getStartedAt(),
-                        s.getCompletedAt(),
-                        s.getDurationMs(),
-                        s.getError()
-                ))
-                .toList();
-
-        Map<String, Object> context = Collections.emptyMap();
-        try {
-            if (execution.getContextJson() != null && !execution.getContextJson().isEmpty()) {
-                context = OBJECT_MAPPER.readValue(execution.getContextJson(), new TypeReference<Map<String, Object>>() {});
-            }
-        } catch (Exception ignored) {}
-
-        return new WorkflowExecutionResponse(
-                execution.getId(),
-                execution.getOrderId(),
-                execution.getWorkflowName(),
-                execution.getStatus(),
-                execution.getCurrentStepIndex(),
-                context,
-                execution.getVersion(),
-                execution.getCreatedAt(),
-                execution.getUpdatedAt(),
-                stepResponses
-        );
     }
 }

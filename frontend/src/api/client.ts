@@ -135,11 +135,50 @@ export async function executeStepWithDelay(executionId: string): Promise<{ succe
 }
 
 /**
+ * Open an SSE stream for a single execution. `onSnapshot` is called with a full
+ * execution snapshot on every change; returns the EventSource so callers can close it.
+ */
+export function openExecutionStream(
+  executionId: string,
+  onSnapshot: (execution: WorkflowExecution) => void
+): EventSource {
+  const es = new EventSource(`${API_BASE}/executions/${encodeURIComponent(executionId)}/stream`);
+  es.onmessage = (event) => {
+    if (!event.data) return;
+    try {
+      onSnapshot(JSON.parse(event.data) as WorkflowExecution);
+    } catch {
+      /* heartbeat / partial frame — ignore */
+    }
+  };
+  return es;
+}
+
+/**
+ * Open an SSE stream for the executions list. `onChange` fires (with the changed
+ * execution id) whenever any execution changes; returns the EventSource to close it.
+ */
+export function openExecutionsListStream(onChange: (executionId?: string) => void): EventSource {
+  const es = new EventSource(`${API_BASE}/executions/stream`);
+  es.onmessage = (event) => {
+    let id: string | undefined;
+    if (event.data && event.data !== 'ready') {
+      try {
+        id = (JSON.parse(event.data) as { executionId?: string }).executionId;
+      } catch {
+        /* ignore non-JSON frames */
+      }
+    }
+    onChange(id);
+  };
+  return es;
+}
+
+/**
  * Wait for an execution to complete (with timeout handling).
  */
 export async function waitForExecutionCompletion(executionId: string, maxTimeInSeconds = 60): Promise<WorkflowExecution> {
   const startTime = Date.now();
-  
   while (true) {
     // Check if we've exceeded the timeout
     if ((Date.now() - startTime) / 1000 > maxTimeInSeconds) {
