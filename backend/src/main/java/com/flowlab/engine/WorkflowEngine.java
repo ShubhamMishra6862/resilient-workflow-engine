@@ -186,7 +186,8 @@ public class WorkflowEngine {
             } else if (result.isRetry()) {
                 handleStepRetry(executionId, step, result.getErrorMessage(), result.getRetryDelay());
             } else {
-                handleStepFailure(executionId, step, result.getErrorMessage());
+                // until maxAttempts is exhausted, and only then marked FAILED.
+                handleStepRetry(executionId, step, result.getErrorMessage(), null);
             }
         } catch (Exception ex) {
             log.error("Unhandled exception in step {} for execution {}", stepName, executionId, ex);

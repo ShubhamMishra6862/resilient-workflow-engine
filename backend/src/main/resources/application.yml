@@ -1,5 +1,4 @@
 server:
-  # Honour the PORT injected by container hosts (Render/Railway/Fly/Cloud Run).
   port: ${PORT:8080}
 
 spring:
