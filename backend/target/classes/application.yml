@@ -1,5 +1,6 @@
 server:
-  port: 8080
+  # Honour the PORT injected by container hosts (Render/Railway/Fly/Cloud Run).
+  port: ${PORT:8080}
 
 spring:
   application:
@@ -25,30 +26,31 @@ spring:
           time_zone: UTC
 
   flyway:
-    enabled: true
-    locations: classpath:db-dev/migration
-    baseline-on-migrate: true
+    enabled: ${SPRING_FLYWAY_ENABLED:true}
+    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db-dev/migration}
+    baseline-on-migrate: ${SPRING_FLYWAY_BASELINE_ON_MIGRATE:true}
 
 # FlowLab Engine Configuration
 flowlab:
   lease:
-    duration-seconds: 30
+    duration-seconds: ${FLOWLAB_LEASE_DURATION_SECONDS:30}
   recovery:
-    enabled: true
-    interval-ms: 8000
-    stuck-timeout-seconds: 30
+    enabled: ${FLOWLAB_RECOVERY_ENABLED:true}
+    interval-ms: ${FLOWLAB_RECOVERY_INTERVAL_MS:8000}
+    stuck-timeout-seconds: ${FLOWLAB_RECOVERY_STUCK_TIMEOUT_SECONDS:30}
   outbox:
-    enabled: true
-    interval-ms: 1000
-    batch-size: 50
+    enabled: ${FLOWLAB_OUTBOX_ENABLED:true}
+    interval-ms: ${FLOWLAB_OUTBOX_INTERVAL_MS:1000}
+    batch-size: ${FLOWLAB_OUTBOX_BATCH_SIZE:50}
   step:
     # Delay (ms) each step sleeps so execution is observable
-    delay-ms: 2000
+    delay-ms: ${FLOWLAB_STEP_DELAY_MS:2000}
   cors:
     allowed-origins: ${FLOWLAB_CORS_ALLOWED_ORIGINS:*}
   rate-limit:
     # Token bucket applied to every /api/v1 request, keyed per client IP.
-    # Default: 15 tokens refilled per 10s (capacity 10), i.e. 10 requests / 10 sec.
+    # NOTE: each SSE stream connection consumes a token and EventSource reconnects,
+    # so keep the capacity above the number of concurrent streams (or disable).
     enabled: ${FLOWLAB_RATE_LIMIT_ENABLED:true}
     capacity: ${FLOWLAB_RATE_LIMIT_CAPACITY:5}
     refill-tokens: ${FLOWLAB_RATE_LIMIT_REFILL_TOKENS:15}

@@ -1,2 +1,7 @@
 target/
 node_modules/
+
+# Local environment overrides (never commit real secrets)
+.env
+.env.local
+.env.*.local

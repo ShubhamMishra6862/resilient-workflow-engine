@@ -1,6 +1,16 @@
 import { WorkflowDefinition, WorkflowExecution, WorkflowEvent, StartWorkflowParams, Page } from '../types';
 
-const API_BASE = '/api/v1';
+/**
+ * Backend API base URL.
+ *
+ * - Same-origin (local Vite proxy, or the nginx reverse proxy in the Docker image):
+ *   `VITE_API_BASE_URL` is unset → relative `/api/v1`.
+ * - Vercel (frontend and backend on different hosts): set `VITE_API_BASE_URL` in the
+ *   Vercel dashboard to the backend origin, e.g. `https://flowlab-backend.onrender.com`.
+ *   Do NOT include the `/api/v1` suffix — it is appended below.
+ */
+const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+const API_BASE = `${API_ORIGIN}/api/v1`;
 
 /**
  * Build a descriptive error from a failed response.
@@ -39,12 +49,12 @@ export async function fetchExecutionsPage(
   page = 0,
   size = 20
 ): Promise<Page<WorkflowExecution>> {
-  const url = new URL(`${window.location.origin}${API_BASE}/executions`);
-  if (workflowName) url.searchParams.append('workflowName', workflowName);
-  url.searchParams.append('page', String(page));
-  url.searchParams.append('size', String(size));
+  const params = new URLSearchParams();
+  if (workflowName) params.append('workflowName', workflowName);
+  params.append('page', String(page));
+  params.append('size', String(size));
 
-  const res = await fetch(url.toString());
+  const res = await fetch(`${API_BASE}/executions?${params.toString()}`);
   if (!res.ok) throw new Error('Failed to fetch executions');
   const data = await res.json();
   // Spring Data serializes pages either as a raw PageImpl (flat metadata) or,
